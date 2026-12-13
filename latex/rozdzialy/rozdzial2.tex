@@ -1,43 +1,264 @@
 % !TEX root = ../main.tex
 \chapter{Technologie i narzędzia}
 \label{chap:technologie}
-Wybrane technologie i narzędzia miały za zadanie zrealizować wymagania projektu jak wieloplatformowość, niezależność od CUDA, czas rzeczywisty dla scen rzędu milionów Gaussianów, jak i stworzyć warstwę interfejsu i analizy. Takie wymagania sprawiają, że nie jesteśmy uzależnieni od kart NVIDIA, zostają wykluczone języki interpretowane w warstwie renderującej i musi istnieć GUI potrzebne do analizy.
+Wybór technologii wynikał z wymagań projektu: niezależności od CUDA,
+renderowania w czasie rzeczywistym scen liczących miliony Gaussianów,
+działanie na systemie Windows i Linux oraz potrzeby zbudowania
+graficznego interfejsu z warstwą analityczną. Niezależność od kerneli CUDA oznacza
+oparcie potoku na graficznym API obsługiwanym przez karty różnych
+producentów GPU. Wymaganie czasu rzeczywistego wyklucza języki interpretowane
+w warstwie renderującej, a warstwa analityczna wymaga biblioteki interfejsu,
+która pozwala szybko budować i zmieniać panele z parametrami i wykresami.
+
 \section{Język C++ (standard C++20)}
-\label{sec:c++}
-C++ to wszechstronny kompilowany język programowania ogólnego przeznaczenia. Powstał jako rozszerzenie języka C o mechanizmy programowania obiektowego, umożliwia abstrakcję danych oraz stosowanie kilku paradygmatów programowania: proceduralnego, obiektowego, generycznego, modularnego i funkcjonalnego. Język ten został wybrany ze względu na ręczne zarządzanie pamięcią i zerowy narzut abstrakcji. Wizualizacja scen 3DGS wymaga przetwarzania milionów splatów w każdej klatce, a każda warstwa pomiędzy kodem a sterownikiem graficznym przekłada się na wolniejsze wykonywanie kodu źródłowego. C++ zapewnia pełną kontrolę nad układem danych w pamięci, co pomaga przygotować dane do wysłania na GPU bez kosztownych konwersji. Z mechanizmów standardu C++20 wykorzystano \texttt{std::bit\_cast} z nagłówka \texttt{<bit>}, użyty przy budowie kluczy sortowania po głębokości~\cite{wg21_2020draft}. Porównywane jest sortowanie na GPU z sortowaniem równoległym na CPU (\texttt{std::execution::par\_unseq}, mechanizm wprowadzony w C++17). Język ten jest popularny w środowisku grafiki komputerowej -- API graficzne i biblioteki matematyczne udostępniają interfejsy w C lub C++.
+\label{sec:cpp}
+C++ jest kompilowanym językiem ogólnego przeznaczenia, zaprojektowanym przez
+Bjarne'a Stroustrupa jako rozwinięcie języka C o klasy i abstrakcję
+danych \cite{stroustrup1994design}. Język łączy programowanie proceduralne,
+obiektowe i generyczne, a jego zasadą projektową jest brak narzutu
+abstrakcji: mechanizmy, z których program nie korzysta, nie powinny
+generować kosztów, a te, z których korzysta, nie powinny być wolniejsze od
+kodu napisanego ręcznie \cite{stroustrup1994design}.
+
+W projekcie C++ został wybrany przede wszystkim ze względu na kontrolę nad
+układem danych w pamięci i zarządzaniem zasobami (RAII).
+Struktura opisująca pojedynczy splat składa się z 59 liczb typu
+\texttt{float} (236 bajtów) i ma dokładnie taki układ, jakiego oczekuje
+program przetwarzania wstępnego. Dzięki temu tablica splatów jest przesyłana
+do bufora karty graficznej jednym wywołaniem, bez potrzeby konwersji. Wydajność
+języka ma znaczenie przede wszystkim po stronie procesora: przy wczytywaniu
+i dekodowaniu plików z milionami splatów oraz w wariancie sortowania
+wykonywanym na CPU.
+
+Projekt jest kompilowany w standardzie C++20 \cite{iso14882_2020}. Wariant
+sortowania na CPU korzysta z algorytmu \texttt{std::sort} który
+pozwala na wykonanie sortowania równolegle.Funkcja \texttt{std::bit\_cast}
+z C++20 jest celu weryfikacji sortowania, do odtworzenia po stronie CPU kluczy,
+które na GPU wyznacza shader obliczeniowy. C++ jest też popularnym wyborem w grafice komputerowej, bo
+interfejsy API graficznych i większość bibliotek tej dziedziny udostępniane
+są w C lub C++.
+
 \section{OpenGL 4.3 Core Profile}
-\label{sec: opengl}
-OpenGL to otwarta, wieloplatformowa i uniwersalna specyfikacja do tworzenia grafiki 3D, rozwijana przez Khronos Group. Podstawową cechą OpenGL jest to, że jest on tzw. maszyną stanu \eng{state machine}. Na stan w danej chwili składają się parametry i tryby działania ustawiane wywołaniami funkcji; raz ustawiona wartość obowiązuje aż do jej zmiany i wpływa na wynik renderowania. W projekcie wykorzystano wersję 4.3 Core, co pozwala wykorzystać shadery obliczeniowe \eng{compute shaders} oraz Shader Storage Buffer Object, czyli bufory pozwalające na zapis i odczyt dużych struktur danych z poziomu shadera~\cite{khronos2013opengl43}. Te dwa mechanizmy pozwalają zaimplementować potok renderowania 3DGS bez użycia CUDA. Rozważaną alternatywą dla OpenGL było inne API grupy Khronos: Vulkan. Vulkan został użyty m.in.\ w 3DGS.cpp, oferując jawną kontrolę nad pamięcią oraz dostęp do operacji na poziomie podgrup. To API jednak wymaga bardzo złożonej i rozbudowanej warstwy inicjalizacyjnej, co pochłonęłoby o wiele więcej czasu niż implementacja w OpenGL. OpenGL zatem został wybrany, gdyż jest wspierany przez sterowniki wszystkich głównych producentów GPU, jest wieloplatformowy (aczkolwiek w obecnej wersji API OpenGL jest uznawany za przestarzały na platformach Apple) i udostępnia wszystkie mechanizmy potrzebne do metody 3DGS.
+\label{sec:opengl}
+OpenGL to otwarta, wieloplatformowa specyfikacja interfejsu programistycznego
+do grafiki 2D i 3D, rozwijana przez Khronos Group \cite{khronos2013opengl43}.
+OpenGL działa jak maszyna stanów \eng{state machine}: parametry i tryby
+działania ustawia się wywołaniami funkcji, a raz ustawiona wartość obowiązuje
+do jej zmiany i wpływa na wszystkie kolejne operacje. \cite{khronos2013opengl43}.
+
+W projekcie wykorzystano wersję 4.3 w profilu Core. Wersja ta wprowadziła
+shadery obliczeniowe \eng{compute shaders} oraz bufory SSBO
+\eng{Shader Storage Buffer Object}, które pozwalają shaderom odczytywać
+i zapisywać duże struktury danych \cite{khronos2013opengl43} na karcie graficznej. Te dwa
+mechanizmy wystarczają do zaimplementowania potoku 3DGS, w tym sortowania
+pozycyjnego, bez użycia CUDA.
+
+Rozważaną alternatywą był Vulkan, również rozwijany przez Khronos Group
+i wykorzystany m.in. w projekcie 3DGS.cpp \cite{shg8_3dgscpp}. Vulkan daje
+jawną kontrolę nad pamięcią i synchronizacją oraz dostęp do operacji na
+podgrupach wątków, ale wymaga znacznie obszerniejszego kodu inicjalizacji
+i zarządzania zasobami. Użycie tego API wymagałoby przeniesienia większego nakład pracy
+z potoku 3DGS i warstwy analitycznej na infrastrukturę. Operacje na podgrupach
+są zresztą dostępne również w OpenGL jako rozszerzenie
+\texttt{GL\_KHR\_shader\_subgroup}, choć ten projekt z niego nie korzysta.
+Inne możliwości, DirectX 12 i WebGPU, odrzucono: pierwszy działa tylko
+w systemie Windows, a natywne implementacje drugiego wprowadzałyby dodatkową
+warstwę zależności.
+
+OpenGL 4.3 jest obsługiwany przez sterowniki kart NVIDIA, AMD i Intel
+w systemach Windows i Linux. Wyjątkiem jest macOS, gdzie OpenGL jest
+przestarzały i dostępny tylko do wersji 4.1, przez co aplikacja nie działa
+na komputerach Apple (por. podrozdział \ref{subsec:zestawienie}).
+
+\section{GLSL 4.30}
+\label{sec:glsl}
+Wszystkie programy działające na karcie graficznej napisano w języku
+GLSL \eng{OpenGL Shading Language} w wersji 4.30, odpowiadającej
+OpenGL 4.3 \cite{khronos2013glsl430}. Program wierzchołków i program
+fragmentów realizują rysowanie splatów, a sześć shaderów obliczeniowych
+odpowiada za przetwarzanie wstępne i kolejne kroki sortowania pozycyjnego.
+W shaderach obliczeniowych wykorzystano bufory deklarowane z układem
+\texttt{std430}, pamięć współdzieloną grupy roboczej (\texttt{shared}),
+synchronizację wątków w grupie (\texttt{barrier()}) oraz operacje atomowe
+(\texttt{atomicAdd}), za pomocą których budowana jest lista widocznych splatów
+i histogramy cyfr sortowania. Szczegóły tych shaderów opisano
+w rozdziale \ref{chap:implementation}.
+
 \section{GLFW 3.4}
-\label{glfw}
-GLFW to lekka, otwartoźródłowa biblioteka napisana w C, odpowiadająca za okno aplikacji, kontekst w OpenGL czy obsługę urządzeń wejściowych~\cite{glfw34docs}. Jest wykorzystywana do ukrycia różnic między systemami operacyjnymi i ich systemami okienkowymi (Win32, X11, Wayland, Cocoa). Biblioteka zawiera również precyzyjny zegar systemowy użyty do pomiaru czasu klatki. Kolejną zaletą jest integracja z biblioteką Dear ImGui, dostarczona w postaci gotowego backendu. Bez niej zdarzenia trzeba byłoby przekazywać do interfejsu użytkownika ręcznie. Wersja 3.4 wprowadziła stabilne wsparcie dla protokołu Wayland, co ma znaczenie przy uruchamianiu aplikacji na współczesnych dystrybucjach Linuksa. Alternatywą była biblioteka SDL, która obejmuje szerszy zakres funkcji, obsługę dźwięku i kontrolerów. Ponieważ aplikacja nie wymaga warstwy audio, przewaga ta nie ma znaczenia, a mniejszy rozmiar przemawia na korzyść GLFW.
+\label{sec:glfw}
+GLFW to lekka, otwartoźródłowa biblioteka napisana w C, odpowiadająca za
+tworzenie okna aplikacji i kontekstu OpenGL oraz obsługę urządzeń
+wejściowych \cite{glfw34docs}. Ukrywa ona różnice między systemami
+operacyjnymi i ich systemami okienkowymi (Win32, X11, Wayland, Cocoa).
+Biblioteka udostępnia też zegar o wysokiej rozdzielczości, który w aplikacji
+służy do pomiaru czasu klatki w trybie interaktywnym.
+
+W wersji 3.4 GLFW może być skompilowany jednocześnie dla kilku platform
+okienkowych i wybierać jedną z nich w czasie działania programu. Na Linuksie
+biblioteka jest domyślnie budowana z obsługą zarówno X11, jak i Waylanda,
+co ułatwia uruchamianie aplikacji na współczesnych
+dystrybucjach linuksa \cite{glfw34news}. Dear ImGui dostarcza gotowy moduł integracji
+z GLFW, więc zdarzenia wejściowe nie muszą być przekazywane do interfejsu
+ręcznie.
+
+Alternatywą była biblioteka SDL, która oprócz okna i wejścia obsługuje
+dźwięk, kontrolery i wiele innych podsystemów. Aplikacja nie potrzebuje tych
+funkcji, dlatego wybrano prostszą bibliotekę o węższym zakresie.
+
 \section{GLAD 2}
-\label{glad}
-OpenGL definiuje jedynie interfejs funkcji, natomiast ich implementacja znajduje się w sterowniku karty graficznej i nie jest dostępna w postaci statycznie linkowanej biblioteki. Adresy funkcji muszą zostać pobrane za pośrednictwem mechanizmów systemowych, co wymuszałoby na programiście ręczne pozyskanie kilkuset wskaźników. GLAD tworzy loader na podstawie przekazanej wersji API oraz profilu~\cite{glad2repo}. Loader to kod źródłowy deklarujący i inicjalizujący wyłącznie te funkcje, które są potrzebne. W projekcie wykorzystano GLAD w wersji 2 generujący loader dla konfiguracji 4.3 bezpośrednio na etapie konfiguracji. Dzięki temu wygenerowany kod nie jest przechowywany w repozytorium, lecz powstaje automatycznie podczas budowania. Profil Core zapewnia korzyść w postaci wczesnego wykrywania błędów. Próba użycia funkcji usuniętej z profilu Core (co znaczy, że funkcja pochodziła z przestarzałego potoku stałofunkcyjnego) zakończy się błędem kompilacji. Alternatywą mogłaby być biblioteka GLEW, jednak ładuje ona pełen zestaw rozszerzeń niezależnie od potrzeb aplikacji. GLAD 2 ma również opcję generowania powtarzalnego wyniku, co jest ważne przy weryfikacji, że kolejne kompilacje projektu dają te same artefakty.
-\section{GLM (OpenGL Mathematics)}
-\label{glm}
-GLM to biblioteka nagłówkowa napisana w C++, której typy mają wiernie odwzorowywać typy występujące w języku GLSL~\cite{glmrepo}. Biblioteka ta nie jest ograniczona tylko do funkcji znajdujących się w GLSL, ale jest rozszerzona o mechanizmy związane z przekształceniami macierzy, generowaniem liczb losowych i szumem. GLM przechowuje macierze w postaci kolumnowej, zgodnie z konwencją przyjętą w OpenGL, dzięki czemu można je przesyłać bez transpozycji. W projekcie biblioteka ta została użyta do wyznaczenia macierzy projekcji perspektywicznej, widoku, przekształceń kamery oraz do normalizacji wektorów. Biblioteka, będąc biblioteką nagłówkową, nie wymaga osobnego kompilowania ani linkowania, co przyspiesza integrację. Funkcje szablonowe są w pełni rozwijane w miejscu wywołania i podlegają optymalizacji kompilatora.
+\label{sec:glad}
+OpenGL definiuje jedynie interfejs funkcji, a ich implementacja znajduje się
+w sterowniku karty graficznej. Adresy funkcji trzeba pobrać w czasie
+działania programu przez mechanizm systemowy, co bez dodatkowego narzędzia
+oznaczałoby ręczne pozyskanie kilkuset wskaźników. GLAD generuje kod
+ładujący \eng{loader} na podstawie wskazanej wersji API, profilu
+i rozszerzeń \cite{glad2repo}. Wygenerowany kod deklaruje i ładuje wszystkie
+funkcje wybranej konfiguracji.
+
+W projekcie wykorzystano GLAD w wersji 2.0.6, który generuje loader dla
+OpenGL 4.3 Core w trakcie budowania projektu. Wygenerowany kod nie jest więc
+przechowywany w repozytorium. Generator jest napisanym w Pythonie skryptem,
+dlatego do zbudowania projektu potrzebny jest interpreter Pythona z biblioteką
+jinja2. Opcja \texttt{REPRODUCIBLE} usuwa z generowanych plików znacznik czasu,
+dzięki czemu kolejne generowania dają identyczny kod.
+
+Użycie profilu Core pozwala wcześnie wykrywać błędy: funkcje usunięte
+z profilu Core (pochodzące z dawnego potoku stałofunkcyjnego) nie są
+zadeklarowane w wygenerowanym nagłówku, więc ich użycie kończy się błędem
+kompilacji. Alternatywą była biblioteka GLEW \cite{glewrepo}, która ładuje
+pełen zestaw znanych rozszerzeń niezależnie od potrzeb aplikacji.
+
+\section{GLM 1.0.1}
+\label{sec:glm}
+GLM to biblioteka nagłówkowa w C++, której typy i funkcje odwzorowują typy
+i funkcje języka GLSL \cite{glmrepo}. Oprócz funkcji znanych z GLSL zawiera
+rozszerzenia do przekształceń macierzowych, generowania liczb losowych
+i szumu. GLM przechowuje macierze kolumnowo, zgodnie z konwencją OpenGL,
+dzięki czemu można je przesyłać do shaderów bez transpozycji.
+
+W projekcie biblioteka ta służy do wyznaczania macierzy projekcji
+perspektywicznej (\texttt{glm::perspective}) i widoku
+(\texttt{glm::lookAt}), przekształceń kamery, normalizacji wektorów oraz
+interpolacji parametrów kamery. Jako biblioteka nagłówkowa
+nie wymaga osobnej kompilacji ani linkowania, a jej krótkie funkcje mogą być
+rozwijane przez kompilator w miejscu wywołania.
+
 \section{Dear ImGui 1.91.8}
-\label{imgui}
-Dear ImGui to popularna biblioteka używana do tworzenia interfejsu użytkownika. Działa w tzw. immediate mode: kontrolki nie są trwałymi obiektami o własnym stanie, lecz są deklarowane od nowa w każdej klatce jako wywołania funkcji zwracające informację o interakcji użytkownika~\cite{imgui1918repo}. Dzięki takiemu podejściu znika konieczność synchronizowania stanu interfejsu ze stanem aplikacji. Jest to przydatne w aplikacji, w której parametry renderowania zmieniają się nieustannie. Biblioteka renderuje warstwę graficzną przy użyciu tego samego kontekstu OpenGL co scena, przez co nie wprowadza dodatkowych zależności systemowych i nie wpływa na wieloplatformowość aplikacji. Integrację zapewniają backendy GLFW i OpenGL 3, które przejmują obsługę zdarzeń wejściowych i wystawianie list rysowania. W tym projekcie ImGui odpowiada za panel sterowania parametrami renderowania, prezentację statystyk i przełączanie trybów renderowania. Interfejs jest kluczową przewagą nad narzędziem 3DGS.cpp, które udostępnia niewielką liczbę opcji konfiguracyjnych. Biblioteka jest mało wymagająca obliczeniowo, a jej narzut pamięciowy nie zależy od liczby splatów. Alternatywą dla Dear ImGui jest Qt, które oferuje bogatszy zestaw kontrolek, kosztem większej zależności zewnętrznej, bardziej złożonego procesu budowania i konieczności utrzymywania osobnej reprezentacji stanu interfejsu.
+\label{sec:imgui}
+Dear ImGui to biblioteka do tworzenia interfejsu użytkownika \cite{imgui1918repo}.
+Działa w trybie natychmiastowym \eng{immediate mode} \cite{muratori2005imgui}:
+kontrolki nie są trwałymi obiektami z własnym stanem, lecz są deklarowane
+od nowa w każdej klatce wywołaniami funkcji, które zwracają informację
+o interakcji użytkownika. Kontrolka operuje bezpośrednio na zmiennej
+aplikacji, więc nie trzeba synchronizować stanu interfejsu ze stanem
+programu. Przykładowo suwak mnożnika skali zmienia wartość w strukturze
+parametrów renderowania, a nowa wartość trafia do shadera już w tej samej
+klatce.
+
+Biblioteka rysuje interfejs przy użyciu tego samego kontekstu OpenGL co
+scena, więc nie wprowadza dodatkowych zależności systemowych. Integrację
+zapewniają dołączone do niej moduły dla GLFW i OpenGL 3, które obsługują
+zdarzenia wejściowe i przekazują listy poleceń rysowania do OpenGL.
+W projekcie ImGui odpowiada za panel sterowania parametrami renderowania,
+prezentację statystyk, przełączanie trybów wizualizacji, zarządzanie
+ustawieniami kamery i uruchamianie testów poprawności sortowania. Narzut
+samej biblioteki nie zależy od liczby splatów.
+
+Alternatywą było Qt, które oferuje bogatszy zestaw kontrolek, lecz wymaga
+większej zależności zewnętrznej, bardziej złożonego procesu budowania
+i utrzymywania osobnej, trwałej reprezentacji stanu
+interfejsu \cite{qtdocs}.
+
 \section{ImPlot 1.0}
-\label{implot}
-ImPlot to biblioteka do wizualizacji wykresów stworzona na bazie Dear ImGui, dziedzicząca immediate mode oraz sposób integracji z aplikacją~\cite{implotrepo}. W projekcie odpowiada za warstwę analityczną. Za jej pomocą prezentowane są rozkłady nieprzezroczystości oraz skali Gaussianów, które są obecnie widoczne, a także histogram rozmiaru rzutowanych elips w przestrzeni ekranu. Dzięki tym informacjom można przeprowadzić analizę sceny -- na przykład rozpoznać nadmiar splatów o niskiej nieprzezroczystości, które spowalniają rendering. Wykresy reagują na ruch kamery i mogą służyć do analizy poszczególnych fragmentów sceny (co jest dodatkowo możliwe poprzez zapisanie ustawień kamery w pliku .json). ImPlot został jeszcze wykorzystany do zebrania pomiarów wydajnościowych przy różnych rodzajach sortowania splatów po głębokości. Rozwiązaniem alternatywnym byłby eksport danych do pliku i analiza ich w zewnętrznym narzędziu, co uniemożliwiałoby obserwację rozkładów w czasie rzeczywistym.
-\section{Happly}
-\label{happly}
-W programie splat jest reprezentowany przez strukturę w kodzie. Sceny 3DGS są zapisywane w formacie .ply opracowanym na Uniwersytecie Stanforda. Format jest zbudowany z nagłówka deklarującego tekstowo elementy, ich właściwości i typy, jak i z danych właściwych, zapisanych w postaci tekstowej albo binarnej. W przypadku 3DGS na element vertex składa się kilkadziesiąt właściwości, takich jak pozycja, skala, kwaternion rotacji, nieprzezroczystość oraz współczynniki harmonik sferycznych. Ze względu na dużą liczbę rekordów często te pliki mają rozmiar setek megabajtów. Happly to nagłówkowa biblioteka udostępniająca ten format w postaci prostego interfejsu opartego na pobieraniu nazwanych parametrów wskazanego elementu~\cite{happlyrepo}. W projekcie została opakowana funkcją pomocniczą sprawdzającą, czy dana własność występuje. Dzięki temu można obsłużyć pliki pochodzące z różnych implementacji treningu lub różniące się liczbą zapisanych harmonik sferycznych. Cechą, która na to pozwala, jest samoopisywalność formatu PLY: z nagłówka można odczytać, jakie właściwości są w pliku. Dane odczytane z pliku zostają przetworzone przed zapisaniem ich do struktury splatu (np.\ funkcja sigmoidalna na nieprzezroczystości, funkcja wykładnicza na skali, normalizacja kwaternionu). Ta biblioteka została wybrana ze względu na łatwą integrację i brak zależności zewnętrznych. Alternatywą była biblioteka tinyply, która oferowała zbliżoną funkcjonalność, ale o bardziej rozbudowanym interfejsie, opartym na jawnym zarządzaniu buforami.
+\label{sec:implot}
+ImPlot to biblioteka do rysowania wykresów zbudowana na Dear ImGui, działająca
+w tym samym trybie natychmiastowym \cite{implotrepo}. W projekcie rysuje
+histogramy warstwy analitycznej: rozkład nieprzezroczystości i skali
+aktualnie widocznych splatów oraz rozkład rozmiaru rzutowanych elips
+w pikselach. Histogramy są przeliczane na żądanie użytkownika, ponieważ
+wyznaczanie ich w każdej klatce dla setek tysięcy splatów byłoby kosztowne. Pozwalają one ocenić strukturę
+widocznego fragmentu sceny, np. udział splatów o bardzo niskiej
+nieprzezroczystości albo bardzo dużych elips. Duże elipsy zwiększają
+przerysowanie, co można dodatkowo sprawdzić w trybie wizualizacji
+przerysowania.
+
+Wykresy uzupełniają tryb wsadowy, w którym wyniki pomiarów są zapisywane do
+pliku CSV i analizowane poza aplikacją. Wykresy pokazują stan sceny na
+bieżąco, a pliki CSV pozwalają porównywać kolejne przebiegi, co połączywszy z trybem 
+wsadowym dla kamery pozwala na reprodukcję wyników.
+
+\section{Happly 1.1.0}
+\label{sec:happly}
+Sceny 3DGS zapisywane są w formacie PLY, opracowanym na Uniwersytecie
+Stanforda \cite{turk1994ply}. Plik składa się z tekstowego nagłówka, który
+deklaruje elementy, ich właściwości i typy, oraz z danych zapisanych tekstowo
+lub binarnie. W plikach 3DGS element \texttt{vertex} ma kilkadziesiąt
+właściwości: pozycję, skalę, kwaternion rotacji, nieprzezroczystość oraz
+współczynniki harmonik sferycznych.
+
+Happly to biblioteka nagłówkowa, która udostępnia dane PLY przez prosty
+interfejs pobierania nazwanych właściwości wskazanego
+elementu \cite{happlyrepo}. Ponieważ nagłówek pliku opisuje jego zawartość,
+program może sprawdzić, które właściwości są dostępne. W projekcie odczyt
+współczynników harmonik sferycznych wyższych stopni opakowano funkcją
+pomocniczą: brakujące współczynniki są zastępowane zerami, więc plik zapisany
+z mniejszym stopniem SH wczytuje się poprawnie, a kolor zależy wtedy tylko
+od niższych stopni. Brak właściwości obowiązkowych, takich jak pozycja czy
+skala, kończy się komunikatem o błędzie. Obsługiwane są pliki zgodne
+z konwencją nazw implementacji referencyjnej \cite{kerbl2023gaussian}.
+
+Dane odczytane z pliku są przetwarzane przed zapisaniem do struktury splatu:
+na nieprzezroczystości stosowana jest funkcja sigmoidalna, na skali funkcja
+wykładnicza, a kwaternion jest normalizowany. Happly wybrano ze względu na
+łatwą integrację i brak zależności. Alternatywą była biblioteka
+tinyply \cite{tinyplyrepo} o podobnych możliwościach, ale z bardziej
+rozbudowanym interfejsem opartym na jawnym zarządzaniu buforami.
+
 \section{Biblioteki pomocnicze}
-\label{help_lib}
+\label{sec:help_lib}
 \subsection{stb}
-\label{stb}
-stb to zbiór jednoplikowych bibliotek nagłówkowych upowszechniony przez Seana Barretta. W projekcie wykorzystano dwa moduły: stb\_image\_write do zapisu zrzutu ekranu do pliku PNG oraz stb\_image do wczytywania obrazów (wykorzystywane przy prototypowaniu)~\cite{stbrepo}. Zaletą bibliotek stb jest brak jakichkolwiek zależności i licencja nienakładająca ograniczeń, a koszt integracji sprowadza się do dołączenia do projektu pojedynczego pliku nagłówkowego.
+\label{subsec:stb}
+stb to zbiór jednoplikowych bibliotek nagłówkowych autorstwa Seana
+Barretta \cite{stbrepo}. W projekcie wykorzystano dwa moduły:
+\texttt{stb\_image\_write} do zapisu zrzutów ekranu w formacie PNG oraz
+\texttt{stb\_image} do wczytywania obrazów w trybie porównania obrazów
+miarami PSNR i SSIM. Biblioteki stb nie mają zależności i są udostępniane
+na licencji niekładącej ograniczeń.
+
 \subsection{nlohmann/json 3.11.3}
-\label{json}
-Biblioteka ta pozwala na obsługę formatu JSON w postaci interfejsu zbliżonego do kontenerów biblioteki standardowej~\cite{nlohmannJsonDocs}. W projekcie służy do zapisu i odczytu ustawień kamery oraz ścieżek przejazdów w testach wydajnościowych. Dzięki formatowi tekstowemu pliki konfiguracyjne pozostają czytelne i edytowalne poza aplikacją, co ułatwia ich przygotowanie do powtarzalnych scenariuszy pomiarowych. Zapis ustawień umożliwia porównanie wydajnościowe pomiędzy kolejnymi iteracjami implementacji.
+\label{subsec:json}
+Biblioteka ta obsługuje format JSON przez interfejs zbliżony do kontenerów
+biblioteki standardowej \cite{nlohmannJsonDocs}. W projekcie służy do zapisu
+i odczytu nazwanych ustawień kamery oraz trajektorii kamery używanych w trybie
+wsadowym. Tekstowy format sprawia, że pliki konfiguracyjne można czytać
+i edytować poza aplikacją, co ułatwia przygotowanie powtarzalnych scenariuszy
+pomiarowych.
+
 \subsection{nativefiledialog-extended 1.2.1}
-\label{filedialog}
-Biblioteka ta udostępnia interfejs do otwierania systemowych okien wyboru pliku, wywołując pod spodem natywne mechanizmy danej platformy~\cite{nativefiledialogRepo}. Dzięki temu użytkownik korzysta z okna dialogowego występującego w jego środowisku, zamiast z implementacji przygotowanej wewnątrz aplikacji.
+\label{subsec:filedialog}
+Biblioteka ta udostępnia systemowe okna wyboru pliku, korzystając
+z natywnych mechanizmów danej platformy \cite{nativefiledialogRepo}. Dzięki
+temu użytkownik widzi okno dialogowe swojego systemu zamiast implementacji
+przygotowanej w aplikacji. W systemie Linux biblioteka wymaga biblioteki GTK3
+albo usługi xdg-desktop-portal.
 
 \section{CMake}
-\label{cmake}
-CMake to wieloplatformowe narzędzie służące do zarządzania procesem budowania aplikacji, które na podstawie opisu projektu generuje pliki dla natywnego narzędzia budującego danej platformy. Rozwiązanie to jest standardem w projektach C++ dzięki przenośności, ponieważ pozwala utrzymać jeden opis projektu dla wielu platform jednocześnie. Wymagana wersja CMake to 3.21, a dzięki FetchContent wszystkie zależności zewnętrzne są pobierane automatycznie poprzez klonowanie wskazanych repozytoriów~\cite{cmake320fetchcontent}. Dla każdej zależności została zadeklarowana konkretna wersja, co sprawia, że proces budowania jest powtarzalny i odporny na zmiany wprowadzone w repozytoriach źródłowych. Dzięki takiemu podejściu nie ma potrzeby przechowywania kodu bibliotek ani ręcznego instalowania wymaganych zależności. CMake pozwala również na kopiowanie po zakończonej kompilacji plików takich jak shadery i zasoby do katalogu wynikowego, dzięki czemu nie trzeba dodatkowo przygotowywać środowiska.
+\label{sec:cmake}
+CMake to wieloplatformowe narzędzie do zarządzania procesem budowania, które
+na podstawie opisu projektu generuje pliki dla natywnego narzędzia budującego
+danej platformy. Jest jednym z najczęściej używanych systemów budowania
+projektów C++, ponieważ pozwala utrzymać jeden opis projektu dla wielu
+platform.
+
+Projekt wymaga CMake w wersji co najmniej 3.20. Moduł
+FetchContent \cite{cmake320fetchcontent} automatycznie pobiera wszystkie
+biblioteki zewnętrzne, klonując wskazane repozytoria. Dla każdej zależności
+zadeklarowano konkretny znacznik wersji, a dla stb konkretną rewizję. Opcja
+\texttt{FETCHCONTENT\_UPDATES\_DISCONNECTED} zapobiega ponownemu pobieraniu
+zależności przy kolejnych konfiguracjach. Dzięki temu kod bibliotek nie jest
+przechowywany w repozytorium, a proces budowania jest powtarzalny. Poza
+bibliotekami C++ do budowania potrzebne są jedynie narzędzia systemowe:
+interpreter Pythona dla generatora GLAD oraz, w systemie Linux, pakiety
+deweloperskie X11/Wayland i GTK3. Po kompilacji CMake kopiuje shadery
+i zasoby do katalogu z plikiem wykonywalnym, więc aplikację można od razu
+uruchomić.
