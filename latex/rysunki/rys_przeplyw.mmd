@@ -14,21 +14,21 @@ flowchart TB
 
   WE(["Wejście<br/>(mysz, klawiatura)"])
   KAM["Kamera<br/>(macierze widoku i rzutowania)"]
-  D1{"Stan<br/>zmieniony?"}
+  D1{"Kamera, okno lub<br/>parametry zmienione?"}
 
-  subgraph PRE["Przetwarzanie wstępne (shadery obliczeniowe)"]
+  subgraph PRE["Przetwarzanie wstępne (shader obliczeniowy)"]
     direction LR
-    P1["Kowariancja 2D"]
+    P1["Odrzucanie<br/>(poniżej progu krycia,<br/>poza bryłą widzenia)"]
     P2["Barwa z harmonik sferycznych"]
-    P3["Głębokość"]
-    P4["Odrzucanie<br/>(poza bryłą widzenia, poniżej progu)"]
+    P3["Kowariancja 2D,<br/>głębokość, rozmiar elipsy"]
+    P4["Odrzucanie<br/>(zbyt blisko kamery)"]
     P5["Kompaktowanie<br/>(lista widocznych splatów)"]
     P1 --> P2 --> P3 --> P4 --> P5
   end
 
-  D2{"Potrzebne<br/>sortowanie?"}
+  D2{"Kamera przesunięta<br/>o ponad 0,2% promienia?"}
   SORT["Sortowanie według głębokości<br/>(CPU albo GPU)"]
-  RYS["Rysowanie instancingiem<br/>(czworokąt na splat)"]
+  RYS["Rysowanie instancjonowaniem<br/>(czworokąt na splat)"]
   KOMP["Kompozycja &quot;over&quot;<br/>(od najdalszego do najbliższego)"]
   UI["Interfejs i analityka<br/>(ImGui, ImPlot)"]
   FB(["Bufor ramki"])
